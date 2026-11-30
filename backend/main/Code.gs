@@ -127,6 +127,8 @@ function route_(a,q){
   switch(String(a||'')){
     case 'health':return {app:'KMMC ERP API',version:KMMC.VERSION,setup:configured_()};
     case 'gstinLookup':return gstinLookup_(auth_(q),q);
+    case 'getDashboardPreferences':return getDashboardPreferences_(auth_(q));
+    case 'saveDashboardPreferences':return saveDashboardPreferences_(auth_(q),q);
     case 'login':return login_(q);
     case 'logout':return logout_(q);
     case 'validateSession':case 'myProfile':return {user:pubUser_(auth_(q))};
@@ -1455,4 +1457,34 @@ function authorizeGstVerifyExternalRequests(){
   const status=response.getResponseCode();
   if(status<200||status>=400)throw Error('External request authorization test returned HTTP '+status+'.');
   return 'External HTTP request permission is authorized. You can now redeploy the KMMC Web App.';
+}
+
+/** Store each signed-in user's dashboard configuration in the central KMMC database. */
+function dashboardPreferenceSheet_(){
+  const ss=db_(),name='DB_DASHBOARD_PREFERENCES',headers=['userId','preferences','updatedAt'];
+  let sh=ss.getSheetByName(name);
+  if(!sh){sh=ss.insertSheet(name);sh.appendRow(headers);sh.setFrozenRows(1);}
+  else ensureHeaders_(sh,headers);
+  return sh;
+}
+function getDashboardPreferences_(actor){
+  const sh=dashboardPreferenceSheet_(),rows=sh.getDataRange().getDisplayValues();
+  const row=rows.slice(1).find(r=>String(r[0])===String(actor.id));
+  if(!row||!row[1])return {preferences:null};
+  try{return {preferences:JSON.parse(row[1])};}catch(_){return {preferences:null};}
+}
+function saveDashboardPreferences_(actor,q){
+  const role=String(actor.role||'').toUpperCase();
+  if(!['EMPLOYEE','ADMIN','OFFICE_ADMIN','SUPER_ADMIN','DEVELOPER'].includes(role))throw Error('Dashboard preferences are unavailable for this account.');
+  const allowed=['working','pending','due','new','review','completed','waitingClient','cancelled','tomorrow'];
+  const input=q.preferences||{},requested=Array.isArray(input.order)?input.order.map(String):[];
+  const order=[...new Set(requested.filter(k=>allowed.includes(k))),...allowed.filter(k=>!requested.includes(k))];
+  const colors={};allowed.forEach(k=>{const color=String(input.colors&&input.colors[k]||'');if(/^#[0-9a-f]{6}$/i.test(color))colors[k]=color.toUpperCase();});
+  const preferences={version:1,order,colors,showViewMore:input.showViewMore!==false};
+  const sh=dashboardPreferenceSheet_(),rows=sh.getDataRange().getDisplayValues();
+  const index=rows.findIndex((r,i)=>i>0&&String(r[0])===String(actor.id));
+  const record=[actor.id,JSON.stringify(preferences),iso_()];
+  if(index>0)sh.getRange(index+1,1,1,3).setValues([record]);else sh.appendRow(record);
+  activity_(actor,'SAVE_DASHBOARD_PREFERENCES','settings',actor.id,'Saved dashboard layout and card colours');
+  return {saved:true,preferences};
 }
