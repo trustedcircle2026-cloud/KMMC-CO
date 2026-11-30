@@ -2343,27 +2343,7 @@ async function renderWorkdoneReportMode(host){
  const updatePeriodFields=()=>{const p=period.value;$('wdDateField').classList.toggle('hidden',p!=='DATE');$('wdMonthField').classList.toggle('hidden',p!=='MONTH');$('wdYearField').classList.toggle('hidden',p!=='YEAR');date.min=minDate();date.max=today;month.min=minDate().slice(0,7);month.max=today.slice(0,7);};
  $('wdReportRefresh').onclick=async()=>{const b=$('wdReportRefresh');b.disabled=true;try{await refreshData();populateYears();build();}catch(e){meta.textContent='Could not load report: '+e.message;}finally{b.disabled=false;}};
  $('wdDownloadExcel').onclick=()=>{if(!window.XLSX){showNotice('Excel export library is unavailable.','error');return;}const aoa=[exportHeaders,...exportRows],ws=XLSX.utils.aoa_to_sheet(aoa),wb=XLSX.utils.book_new();ws['!cols']=exportHeaders.map(h=>({wch:Math.max(14,Math.min(30,h.length+5))}));XLSX.utils.book_append_sheet(wb,ws,'Workdone Report');XLSX.writeFile(wb,'KMMC_'+exportTitle.replace(/[^a-z0-9]+/gi,'_')+'.xlsx');};
- $('wdDownloadPdf').onclick=()=>{const w=window.open('','_blank');if(!w){showNotice('Allow pop-ups to download the PDF report.','error');return;}const table=result.querySelector('table')?.outerHTML||'<p>No report rows.</p>';w.document.write('<!doctype html><html><head><title>'+safeText(exportTitle)+'</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#172b3a}h2{font-size:18px}table{width:100%;border-collapse:collapse;font-size:11px}th,td{border:1px solid #9aa8b4;padding:7px;text-align:left}th{background:#eaf1f6}.workdone-report-total-row{font-weight:700;background:#eef3f7}@page{size:A4 landscape;margin:12mm}</style></head><body><h2>'+safeText(exportTitle)+'</h2><p>Employee: '+safeText(employeeProfile.name||user.name||'Employee')+' | Worked Days: '+workedDaysLabel()+'</p>'+table+'<style id="kmmc-employee-dashboard-nine-card-layout">
-.employee-dashboard-v2 .employee-dash-task-columns.employee-dash-nine-grid{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-auto-rows:minmax(250px,auto)!important;gap:12px!important;align-items:stretch!important}
-.employee-dashboard-v2 .employee-dash-nine-grid .employee-dash-list-panel{min-width:0;min-height:250px!important;height:auto!important;max-height:none!important;overflow:hidden!important;display:flex!important;flex-direction:column!important}
-.employee-dashboard-v2 .employee-dash-nine-grid .employee-compact-list{max-height:none!important;height:auto!important;min-height:0!important;overflow:visible!important}
-.employee-dashboard-v2 .employee-dash-nine-grid .employee-compact-task{height:auto!important;min-height:51px!important;flex:0 0 auto!important}
-.employee-dashboard-v2 .employee-dash-nine-grid .employee-list-footer{margin-top:auto!important;min-height:38px!important}
-.employee-dashboard-v2 .employee-dash-nine-grid .employee-dash-list-head{background:var(--dashboard-card-color,#edf3f7)!important}
-.employee-dashboard-v2 .employee-dash-nine-grid .employee-dash-list-head h3{font-size:14px;line-height:1.25}
-.employee-dashboard-v2 .employee-dash-nine-grid .employee-dash-list-head p{font-size:11px}
-.dashboard-settings-order{display:grid;gap:8px;margin:16px 0}
-.dashboard-setting-row{display:grid;grid-template-columns:26px minmax(0,1fr) 44px 70px;gap:10px;align-items:center;border:1px solid #dce5eb;border-radius:7px;padding:8px 10px;background:#fff}
-.dashboard-setting-row strong{font-size:13px;color:#24445f}
-.dashboard-setting-grip{color:#7d91a1;font-size:18px}
-.dashboard-setting-row input[type=color]{width:38px;height:30px;border:1px solid #d3dce4;background:#fff;padding:2px;border-radius:5px}
-.dashboard-setting-row>div{display:flex;gap:4px}
-.dashboard-setting-row>div button{width:30px;height:28px;border:1px solid #d5e0e7;background:#f7fafc;border-radius:5px;color:#24445f}
-.dashboard-setting-row>div button:disabled{opacity:.35;cursor:not-allowed}
-@media(max-width:1000px){.employee-dashboard-v2 .employee-dash-task-columns.employee-dash-nine-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
-@media(max-width:620px){.employee-dashboard-v2 .employee-dash-task-columns.employee-dash-nine-grid{grid-template-columns:minmax(0,1fr)!important}.employee-dashboard-v2 .employee-dash-nine-grid .employee-dash-list-panel{min-height:0!important}.dashboard-setting-row{grid-template-columns:22px minmax(0,1fr) 40px 65px}}
-</style>
-</body></html>');w.document.close();w.focus();setTimeout(()=>w.print(),300);};
+ $('wdDownloadPdf').onclick=()=>{const w=window.open('','_blank');if(!w){showNotice('Allow pop-ups to download the PDF report.','error');return;}const table=result.querySelector('table')?.outerHTML||'<p>No report rows.</p>';w.document.write('<!doctype html><html><head><title>'+safeText(exportTitle)+'</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#172b3a}h2{font-size:18px}table{width:100%;border-collapse:collapse;font-size:11px}th,td{border:1px solid #9aa8b4;padding:7px;text-align:left}th{background:#eaf1f6}.workdone-report-total-row{font-weight:700;background:#eef3f7}@page{size:A4 landscape;margin:12mm}</style></head><body><h2>'+safeText(exportTitle)+'</h2><p>Employee: '+safeText(employeeProfile.name||user.name||'Employee')+' | Worked Days: '+workedDaysLabel()+'</p>'+table+'</body></html>');w.document.close();w.focus();setTimeout(()=>w.print(),300);};
  const workedDaysLabel=()=>{const {range,logs}=filtered(),days=new Set(logs.map(r=>toDate(r.workDate)).filter(d=>d>=range.from&&d<=range.to));allAttendance.filter(a=>toDate(a.workDate)>=range.from&&toDate(a.workDate)<=range.to&&a.checkIn).forEach(a=>days.add(toDate(a.workDate)));return days.size;};
  [type,period,date,month,fy].forEach(x=>x.addEventListener('change',()=>{if(x===period)updatePeriodFields();build();}));
  try{await refreshData();populateYears();date.value=today;month.value=today.slice(0,7);updatePeriodFields();build();}catch(e){meta.textContent='Could not load report data: '+e.message;}
@@ -3444,4 +3424,25 @@ body[data-active-module="dashboard"] #dashboardView{
     grid-template-columns:minmax(0,1fr)!important;
   }
 }
+</style>
+
+<style id="kmmc-employee-dashboard-nine-card-layout">
+.employee-dashboard-v2 .employee-dash-task-columns.employee-dash-nine-grid{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-auto-rows:minmax(250px,auto)!important;gap:12px!important;align-items:stretch!important}
+.employee-dashboard-v2 .employee-dash-nine-grid .employee-dash-list-panel{min-width:0;min-height:250px!important;height:auto!important;max-height:none!important;overflow:hidden!important;display:flex!important;flex-direction:column!important}
+.employee-dashboard-v2 .employee-dash-nine-grid .employee-compact-list{max-height:none!important;height:auto!important;min-height:0!important;overflow:visible!important}
+.employee-dashboard-v2 .employee-dash-nine-grid .employee-compact-task{height:auto!important;min-height:51px!important;flex:0 0 auto!important}
+.employee-dashboard-v2 .employee-dash-nine-grid .employee-list-footer{margin-top:auto!important;min-height:38px!important}
+.employee-dashboard-v2 .employee-dash-nine-grid .employee-dash-list-head{background:var(--dashboard-card-color,#edf3f7)!important}
+.employee-dashboard-v2 .employee-dash-nine-grid .employee-dash-list-head h3{font-size:14px;line-height:1.25}
+.employee-dashboard-v2 .employee-dash-nine-grid .employee-dash-list-head p{font-size:11px}
+.dashboard-settings-order{display:grid;gap:8px;margin:16px 0}
+.dashboard-setting-row{display:grid;grid-template-columns:26px minmax(0,1fr) 44px 70px;gap:10px;align-items:center;border:1px solid #dce5eb;border-radius:7px;padding:8px 10px;background:#fff}
+.dashboard-setting-row strong{font-size:13px;color:#24445f}
+.dashboard-setting-grip{color:#7d91a1;font-size:18px}
+.dashboard-setting-row input[type=color]{width:38px;height:30px;border:1px solid #d3dce4;background:#fff;padding:2px;border-radius:5px}
+.dashboard-setting-row>div{display:flex;gap:4px}
+.dashboard-setting-row>div button{width:30px;height:28px;border:1px solid #d5e0e7;background:#f7fafc;border-radius:5px;color:#24445f}
+.dashboard-setting-row>div button:disabled{opacity:.35;cursor:not-allowed}
+@media(max-width:1000px){.employee-dashboard-v2 .employee-dash-task-columns.employee-dash-nine-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+@media(max-width:620px){.employee-dashboard-v2 .employee-dash-task-columns.employee-dash-nine-grid{grid-template-columns:minmax(0,1fr)!important}.employee-dashboard-v2 .employee-dash-nine-grid .employee-dash-list-panel{min-height:0!important}.dashboard-setting-row{grid-template-columns:22px minmax(0,1fr) 40px 65px}}
 </style>
