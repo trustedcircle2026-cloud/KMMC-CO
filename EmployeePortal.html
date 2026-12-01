@@ -2415,7 +2415,7 @@ async function renderEmployeeDashboard(){
   const reviewIds=new Set(submittedTasks.map(t=>String(t.id)));
   const newIds=new Set(newAssignments.map(t=>String(t.id)));
   const completedIds=new Set(completedTasks.map(t=>String(t.id)));
-  const cancelledTasks=tasks.filter(t=>String(t.status||'').toUpperCase()==='CANCELLED'||String(t.cancellationStatus||'').toUpperCase()==='PENDING');
+  const cancelledTasks=tasks.filter(t=>String(t.status||'').toUpperCase()==='CANCELLED'||['PENDING','APPROVED'].includes(String(t.cancellationStatus||'').toUpperCase()));
   const waitingClientStatuses=['WAITING_FOR_CLIENT_CONFIRMATION','WAITING_CLIENT_CONFIRMATION','AWAITING_CLIENT_CONFIRMATION'];
   const waitingClientTasks=dashboardActiveTasks.filter(t=>{
    const taskStatus=String(t.status||'').toUpperCase();
@@ -2435,7 +2435,7 @@ async function renderEmployeeDashboard(){
   const firstAttendance=todayAttendance[0];
   const fmt=v=>v?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(v)).toUpperCase():'—';
   const clientName=t=>t.clientName||clientLookup[String(t.clientId)]?.name||clients.find(c=>String(c.id)===String(t.clientId))?.name||'—';
-  const status=t=>{const cancellation=String(t.cancellationStatus||'').toUpperCase();if(cancellation==='PENDING')return 'CANCELLATION APPROVAL PENDING';if(cancellation==='APPROVED')return 'APPROVED';return String(t.status||'OPEN').replace(/_/g,' ');};
+  const status=t=>{const cancellation=String(t.cancellationStatus||'').toUpperCase();if(cancellation==='PENDING')return 'CANCEL IN PROCESS';if(cancellation==='APPROVED')return 'CANCELLED';return String(t.status||'OPEN').replace(/_/g,' ');};
 const dateText=t=>t?dateForLog(t):'';
   const dueSorted=[...activePendingTasks].sort((a,b)=>String(a.dueDate||'9999-12-31').localeCompare(String(b.dueDate||'9999-12-31')));
   const completedSorted=[...completedTasks].sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));
