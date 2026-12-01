@@ -2554,11 +2554,11 @@ const dateText=t=>t?dateForLog(t):'';
    modal.querySelectorAll('[data-dashboard-move-task]').forEach(btn=>btn.addEventListener('click',async()=>{
     const task=tasks.find(t=>String(t.id)===String(btn.dataset.dashboardMoveTask));if(!task)return;
     const target=await showDashboardMoveDialog(task,btn.dataset.dashboardSource);if(!target)return;
-    try{await applyDashboardTaskMove(task,target);showNotice('Task moved to '+dashboardMoveTargets[target].label+'.','success');close();cacheClear();await renderEmployeeDashboard();}
+    try{const result=await applyDashboardTaskMove(task,target);if(target==='cancelled'){if(result?.cancelled===false)return;showNotice('Cancellation request submitted. Awaiting Admin approval.','success');}else showNotice('Task moved to '+dashboardMoveTargets[target].label+'.','success');close();cacheClear();await renderEmployeeDashboard();}
     catch(error){showNotice('Could not move task: '+error.message,'error');}
    }));
   };
-  const dashboardMoveTargets={working:{label:'Currently Working',action:'working'},pending:{label:'Pending Task',status:'PAUSED'},due:{label:'Due by Today',action:'due'},new:{label:'New Assignments',status:'ASSIGNED'},review:{label:'Submitted for Review',action:'review'},completed:{label:'Completed Work',status:'COMPLETED'}};
+  const dashboardMoveTargets={working:{label:'Currently Working',action:'working'},pending:{label:'Pending Task',status:'PAUSED'},due:{label:'Due by Today',action:'due'},new:{label:'New Assignments',status:'ASSIGNED'},review:{label:'Submitted for Review',action:'review'},completed:{label:'Completed Work',status:'COMPLETED'},waitingClient:{label:'Waiting for Client Confirmation',status:'WAITING_FOR_CLIENT_CONFIRMATION'},tomorrow:{label:'Due by Tomorrow',action:'tomorrow'},cancelled:{label:'Cancelled Task',action:'cancelRequest'}};
   const showDashboardMoveDialog=(task,sourceKey,preselected)=>new Promise(resolve=>{
    document.getElementById('dashboardMoveConfirm')?.remove();
    const options=Object.entries(dashboardMoveTargets).filter(([key])=>key!==sourceKey).map(([key,v])=>'<option value="'+key+'" '+(key===preselected?'selected':'')+'>'+v.label+'</option>').join('');
@@ -2581,6 +2581,13 @@ const dateText=t=>t?dateForLog(t):'';
     return api('startTaskTimer',{id:task.id});
    }
    if(dest.action==='due')return api('setTaskDueToday',{id:task.id});
+   if(dest.action==='tomorrow')return api('setTaskDueTomorrow',{id:task.id});
+   if(dest.action==='cancelRequest'){
+    const reason=window.prompt('Reason for requesting task cancellation (required):');
+    if(reason===null)return {cancelled:false};
+    if(!String(reason).trim())throw Error('Please enter a reason for the cancellation request.');
+    return api('submitTaskCancellation',{id:task.id,reason:String(reason).trim()});
+   }
    if(dest.action==='review')return api('submitTaskForVerification',{id:task.id});
    return api('setTaskStatus',{id:task.id,status:dest.status});
   };
@@ -2609,8 +2616,8 @@ const dateText=t=>t?dateForLog(t):'';
     const key=target.dataset.dashboardDropTarget,action=dropStatus[key];
     try{
      const confirmed=await showDashboardMoveDialog(task,'',key);if(!confirmed)return;
-     await applyDashboardTaskMove(task,confirmed);
-     showNotice('Task moved to '+dashboardMoveTargets[confirmed].label+'.','success');
+     const result=await applyDashboardTaskMove(task,confirmed);
+     if(confirmed==='cancelled'){if(result?.cancelled===false)return;showNotice('Cancellation request submitted. Awaiting Admin approval.','success');}else showNotice('Task moved to '+dashboardMoveTargets[confirmed].label+'.','success');
      cacheClear();await renderEmployeeDashboard();
     }catch(error){showNotice('Could not move task: '+error.message,'error');}
    });
