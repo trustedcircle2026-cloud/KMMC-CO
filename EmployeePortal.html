@@ -2399,7 +2399,7 @@ async function renderEmployeeDashboard(){
    api('list',{module:'clients',limit:500,offset:0}).catch(()=>({records:[]}))
   ]);
   const tasks=(taskData.records||[]).filter(t=>String(t.employeeId||'')===String(user.employeeId));
-  const dashboardActiveTasks=tasks.filter(t=>String(t.cancellationStatus||'').toUpperCase()!=='PENDING');
+  const dashboardActiveTasks=tasks.filter(t=>!['PENDING','APPROVED'].includes(String(t.cancellationStatus||'').toUpperCase())&&String(t.status||'').toUpperCase()!=='CANCELLED');
   const logs=timeData.logs||[],attendance=timeData.attendance||[],clients=clientData.records||[];
   const today=istDateInput(),todayLogs=logs.filter(r=>dateKeyForPortal(r.workDate)===today);
   const todayAttendance=attendance.filter(r=>dateKeyForPortal(r.workDate)===today).sort((a,b)=>String(a.checkIn||'').localeCompare(String(b.checkIn||'')));
