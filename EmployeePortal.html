@@ -2399,42 +2399,43 @@ async function renderEmployeeDashboard(){
    api('list',{module:'clients',limit:500,offset:0}).catch(()=>({records:[]}))
   ]);
   const tasks=(taskData.records||[]).filter(t=>String(t.employeeId||'')===String(user.employeeId));
+  const dashboardActiveTasks=tasks.filter(t=>String(t.cancellationStatus||'').toUpperCase()!=='PENDING');
   const logs=timeData.logs||[],attendance=timeData.attendance||[],clients=clientData.records||[];
   const today=istDateInput(),todayLogs=logs.filter(r=>dateKeyForPortal(r.workDate)===today);
   const todayAttendance=attendance.filter(r=>dateKeyForPortal(r.workDate)===today).sort((a,b)=>String(a.checkIn||'').localeCompare(String(b.checkIn||'')));
   const activeLog=todayLogs.find(r=>!r.endTime&&String(r.entryType||'').toUpperCase()==='WORK');
   const activeTaskId=String(activeLog&&activeLog.taskId||'');
-  const workingTask=tasks.find(t=>activeTaskId&&String(t.id)===activeTaskId)||tasks.find(t=>String(t.status||'').toUpperCase()==='IN_PROGRESS');
+  const workingTask=dashboardActiveTasks.find(t=>activeTaskId&&String(t.id)===activeTaskId)||dashboardActiveTasks.find(t=>String(t.status||'').toUpperCase()==='IN_PROGRESS');
   const workingTasks=workingTask?[workingTask]:[];
   const workingIds=new Set(workingTasks.map(t=>String(t.id)));
   const reviewStatuses=['SUBMITTED_FOR_VERIFICATION','SUBMITTED_FOR_REVIEW','PENDING_VERIFICATION','UNDER_REVIEW'];
-  const submittedTasks=tasks.filter(t=>reviewStatuses.includes(String(t.status||'').toUpperCase()));
-  const completedTasks=tasks.filter(t=>String(t.status||'').toUpperCase()==='COMPLETED');
-  const newAssignments=tasks.filter(t=>['OPEN','ASSIGNED'].includes(String(t.status||'').toUpperCase()));
+  const submittedTasks=dashboardActiveTasks.filter(t=>reviewStatuses.includes(String(t.status||'').toUpperCase()));
+  const completedTasks=dashboardActiveTasks.filter(t=>String(t.status||'').toUpperCase()==='COMPLETED');
+  const newAssignments=dashboardActiveTasks.filter(t=>['OPEN','ASSIGNED'].includes(String(t.status||'').toUpperCase()));
   const reviewIds=new Set(submittedTasks.map(t=>String(t.id)));
   const newIds=new Set(newAssignments.map(t=>String(t.id)));
   const completedIds=new Set(completedTasks.map(t=>String(t.id)));
-  const cancelledTasks=tasks.filter(t=>String(t.status||'').toUpperCase()==='CANCELLED');
+  const cancelledTasks=tasks.filter(t=>String(t.status||'').toUpperCase()==='CANCELLED'||String(t.cancellationStatus||'').toUpperCase()==='PENDING');
   const waitingClientStatuses=['WAITING_FOR_CLIENT_CONFIRMATION','WAITING_CLIENT_CONFIRMATION','AWAITING_CLIENT_CONFIRMATION'];
-  const waitingClientTasks=tasks.filter(t=>{
+  const waitingClientTasks=dashboardActiveTasks.filter(t=>{
    const taskStatus=String(t.status||'').toUpperCase();
    const confirmationStatus=String(t.clientConfirmationStatus||t.confirmationStatus||'').toUpperCase();
    return t.waitingForClientConfirmation===true||t.awaitingClientConfirmation===true||waitingClientStatuses.includes(taskStatus)||waitingClientStatuses.includes(confirmationStatus);
   }).filter(t=>!['COMPLETED','CANCELLED'].includes(String(t.status||'').toUpperCase()));
 
-  const dueTodayTasks=tasks.filter(t=>String(t.dueDate||'').slice(0,10)===today&&!['COMPLETED','CANCELLED'].includes(String(t.status||'').toUpperCase())&&!workingIds.has(String(t.id))&&!reviewIds.has(String(t.id))&&!newIds.has(String(t.id)));
+  const dueTodayTasks=dashboardActiveTasks.filter(t=>String(t.dueDate||'').slice(0,10)===today&&!['COMPLETED','CANCELLED'].includes(String(t.status||'').toUpperCase())&&!workingIds.has(String(t.id))&&!reviewIds.has(String(t.id))&&!newIds.has(String(t.id)));
   const dueIds=new Set(dueTodayTasks.map(t=>String(t.id)));
   const tomorrowDate=new Date(today+'T00:00:00Z');
   tomorrowDate.setUTCDate(tomorrowDate.getUTCDate()+1);
   const dueTomorrowKey=tomorrowDate.toISOString().slice(0,10);
-  const dueTomorrowTasks=tasks.filter(t=>String(t.dueDate||'').slice(0,10)===dueTomorrowKey&&!['COMPLETED','CANCELLED'].includes(String(t.status||'').toUpperCase())&&!workingIds.has(String(t.id))&&!reviewIds.has(String(t.id))&&!newIds.has(String(t.id))&&!dueIds.has(String(t.id)));
+  const dueTomorrowTasks=dashboardActiveTasks.filter(t=>String(t.dueDate||'').slice(0,10)===dueTomorrowKey&&!['COMPLETED','CANCELLED'].includes(String(t.status||'').toUpperCase())&&!workingIds.has(String(t.id))&&!reviewIds.has(String(t.id))&&!newIds.has(String(t.id))&&!dueIds.has(String(t.id)));
 
-  const activePendingTasks=tasks.filter(t=>['PENDING','ACCEPTED','PAUSED','WORK_PAUSED'].includes(String(t.status||'').toUpperCase())&&!workingIds.has(String(t.id))&&!reviewIds.has(String(t.id))&&!newIds.has(String(t.id))&&!dueIds.has(String(t.id)));
-  const overdueTasks=tasks.filter(t=>{const st=String(t.status||'').toUpperCase(),due=String(t.dueDate||'').slice(0,10);return due&&due<today&&!['COMPLETED','CANCELLED'].includes(st);});
+  const activePendingTasks=dashboardActiveTasks.filter(t=>['PENDING','ACCEPTED','PAUSED','WORK_PAUSED'].includes(String(t.status||'').toUpperCase())&&!workingIds.has(String(t.id))&&!reviewIds.has(String(t.id))&&!newIds.has(String(t.id))&&!dueIds.has(String(t.id)));
+  const overdueTasks=dashboardActiveTasks.filter(t=>{const st=String(t.status||'').toUpperCase(),due=String(t.dueDate||'').slice(0,10);return due&&due<today&&!['COMPLETED','CANCELLED'].includes(st);});
   const firstAttendance=todayAttendance[0];
   const fmt=v=>v?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',hour:'numeric',minute:'2-digit',hour12:true}).format(new Date(v)).toUpperCase():'—';
   const clientName=t=>t.clientName||clientLookup[String(t.clientId)]?.name||clients.find(c=>String(c.id)===String(t.clientId))?.name||'—';
-  const status=t=>String(t.status||'OPEN').replace(/_/g,' ');
+  const status=t=>{const cancellation=String(t.cancellationStatus||'').toUpperCase();if(cancellation==='PENDING')return 'CANCELLATION APPROVAL PENDING';if(cancellation==='APPROVED')return 'APPROVED';return String(t.status||'OPEN').replace(/_/g,' ');};
 const dateText=t=>t?dateForLog(t):'';
   const dueSorted=[...activePendingTasks].sort((a,b)=>String(a.dueDate||'9999-12-31').localeCompare(String(b.dueDate||'9999-12-31')));
   const completedSorted=[...completedTasks].sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));
