@@ -2414,8 +2414,21 @@ async function renderEmployeeDashboard(){
   const reviewIds=new Set(submittedTasks.map(t=>String(t.id)));
   const newIds=new Set(newAssignments.map(t=>String(t.id)));
   const completedIds=new Set(completedTasks.map(t=>String(t.id)));
+  const cancelledTasks=tasks.filter(t=>String(t.status||'').toUpperCase()==='CANCELLED');
+  const waitingClientStatuses=['WAITING_FOR_CLIENT_CONFIRMATION','WAITING_CLIENT_CONFIRMATION','AWAITING_CLIENT_CONFIRMATION'];
+  const waitingClientTasks=tasks.filter(t=>{
+   const taskStatus=String(t.status||'').toUpperCase();
+   const confirmationStatus=String(t.clientConfirmationStatus||t.confirmationStatus||'').toUpperCase();
+   return t.waitingForClientConfirmation===true||t.awaitingClientConfirmation===true||waitingClientStatuses.includes(taskStatus)||waitingClientStatuses.includes(confirmationStatus);
+  }).filter(t=>!['COMPLETED','CANCELLED'].includes(String(t.status||'').toUpperCase()));
+
   const dueTodayTasks=tasks.filter(t=>String(t.dueDate||'').slice(0,10)===today&&!['COMPLETED','CANCELLED'].includes(String(t.status||'').toUpperCase())&&!workingIds.has(String(t.id))&&!reviewIds.has(String(t.id))&&!newIds.has(String(t.id)));
   const dueIds=new Set(dueTodayTasks.map(t=>String(t.id)));
+  const tomorrowDate=new Date(today+'T00:00:00+05:30');
+  tomorrowDate.setDate(tomorrowDate.getDate()+1);
+  const dueTomorrowKey=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(tomorrowDate);
+  const dueTomorrowTasks=tasks.filter(t=>String(t.dueDate||'').slice(0,10)===dueTomorrowKey&&!['COMPLETED','CANCELLED'].includes(String(t.status||'').toUpperCase())&&!workingIds.has(String(t.id))&&!reviewIds.has(String(t.id))&&!newIds.has(String(t.id))&&!dueIds.has(String(t.id)));
+
   const activePendingTasks=tasks.filter(t=>['PENDING','ACCEPTED','PAUSED','WORK_PAUSED'].includes(String(t.status||'').toUpperCase())&&!workingIds.has(String(t.id))&&!reviewIds.has(String(t.id))&&!newIds.has(String(t.id))&&!dueIds.has(String(t.id)));
   const overdueTasks=tasks.filter(t=>{const st=String(t.status||'').toUpperCase(),due=String(t.dueDate||'').slice(0,10);return due&&due<today&&!['COMPLETED','CANCELLED'].includes(st);});
   const firstAttendance=todayAttendance[0];
