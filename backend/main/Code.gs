@@ -14,7 +14,7 @@ const KMMC = {
     employees:{s:'DB_EMPLOYEES',h:['id','employeeCode','name','email','phone','alternatePhone','dob','gender','maritalStatus','bloodGroup','address','city','state','pincode','emergencyContactName','emergencyContactPhone','education','educationInstitution','educationYear','department','designation','joiningDate','employmentType','reportingTo','pan','aadhaarLast4','bankName','bankAccountLast4','ifsc','salary','profilePhotoFileId','resumeFileId','resumeUrl','status','notes','createdAt','updatedAt','approvalStatus','approvalNote','approvedAt','approvedBy'],r:['ADMIN']},
 
 
-    tasks:{s:'DB_TASKS',h:['id','jobNumber','title','description','clientId','employeeId','priority','status','startDate','dueDate','completedAt','verificationStatus','submittedForVerificationAt','verifiedAt','verifiedBy','verificationNote','createdBy','createdAt','updatedAt'],r:['ADMIN','EMPLOYEE','CLIENT']},
+    tasks:{s:'DB_TASKS',h:['id','jobNumber','title','description','clientId','employeeId','priority','status','startDate','dueDate','completedAt','verificationStatus','submittedForVerificationAt','verifiedAt','verifiedBy','verificationNote','cancellationStatus','cancellationRequestedAt','cancellationRequestedBy','cancellationReason','cancellationReviewNote','cancellationReviewedAt','cancellationReviewedBy','createdBy','createdAt','updatedAt'],r:['ADMIN','EMPLOYEE','CLIENT']},
     time:{s:'DB_TIME_LOGS',h:['id','employeeId','taskId','clientId','workDate','entryType','jobNumber','startTime','endTime','minutes','seconds','description','calls','source','isManual','status','publicationStatus','revisionGroupId','revisionScope','workdoneInTime','workdoneOutTime','revisionWorkdoneInTime','revisionWorkdoneOutTime','revisionAttendanceCheckIn','revisionAttendanceCheckOut','logTime','createdAt','updatedAt'],r:['ADMIN','EMPLOYEE']},
     workdone:{s:'DB_WORKDONE',h:['id','employeeId','workDate','jobNumber','taskId','clientId','summary','minutes','createdAt','updatedAt'],r:['ADMIN','EMPLOYEE']},
     attendance:{s:'DB_ATTENDANCE',h:['id','employeeId','workDate','checkIn','checkOut','minutes','status','note','createdAt','updatedAt'],r:['ADMIN','EMPLOYEE']},
@@ -192,6 +192,9 @@ function route_(a,q){
     case 'transferTask':return transferTask_(auth_(q),q);
     case 'setTaskStatus':return setTaskStatus_(auth_(q),q);
     case 'setTaskDueToday':return setTaskDueToday_(auth_(q),q);
+    case 'setTaskDueTomorrow':return setTaskDueTomorrow_(auth_(q),q);
+    case 'submitTaskCancellation':return submitTaskCancellation_(auth_(q),q);
+    case 'reviewTaskCancellation':return reviewTaskCancellation_(auth_(q),q);
     case 'submitTaskForVerification':return submitTaskForVerification_(auth_(q),q);
     case 'adminApprovals':return adminApprovals_(auth_(q));
     case 'adminEmployeeActivity':return adminEmployeeActivity_(auth_(q));
@@ -676,7 +679,7 @@ function setTaskStatus_(u,q){
   if(!r||!visible_(u,'tasks',r))throw Error('Task not found/access denied.');
   if(u.role==='EMPLOYEE'&&String(r.employeeId)!==String(u.employeeId))throw Error('Task is not assigned to you.');
   const status=String(q.status||'').toUpperCase();
-  if(!['ASSIGNED','ACCEPTED','IN_PROGRESS','PAUSED','TRANSFERRED','COMPLETED','CANCELLED'].includes(status))throw Error('Invalid task status.');
+  if(!['ASSIGNED','ACCEPTED','IN_PROGRESS','PAUSED','TRANSFERRED','COMPLETED','CANCELLED','WAITING_FOR_CLIENT_CONFIRMATION'].includes(status))throw Error('Invalid task status.');
   if(u.role==='EMPLOYEE'){
     const now=new Date(),day=localDay_(now);
     if(status==='IN_PROGRESS'){
@@ -705,6 +708,46 @@ function setTaskDueToday_(u,q){
   }
   r.dueDate=localDay_(now);r.updatedAt=iso_();write_('tasks',r.id,r);
   activity_(u,'TASK_DUE_TODAY','tasks',r.id,r.jobNumber||r.title);return r;
+}
+function setTaskDueTomorrow_(u,q){
+  if(u.role!=='EMPLOYEE'||!u.employeeId)throw Error('Employee access required.');
+  const r=rows_('tasks').find(x=>String(x.id)===String(q.id));
+  if(!r||!visible_(u,'tasks',r)||String(r.employeeId)!==String(u.employeeId))throw Error('Task is not assigned to you.');
+  if(['COMPLETED','CANCELLED','SUBMITTED_FOR_VERIFICATION'].includes(String(r.status||'').toUpperCase()))throw Error('This task cannot be rescheduled.');
+  const now=new Date(),day=localDay_(now),due=localDay_(new Date(now.getTime()+86400000)),open=openTimerSegment_(u.employeeId,day);
+  if(open&&String(open.taskId||'')===String(r.id)){closeTimerSegment_(open,now);if(String(r.status||'').toUpperCase()==='IN_PROGRESS')r.status='PAUSED';}
+  r.dueDate=due;r.updatedAt=iso_();write_('tasks',r.id,r);activity_(u,'TASK_DUE_TOMORROW','tasks',r.id,r.jobNumber||r.title);return r;
+}
+function submitTaskCancellation_(u,q){
+  if(u.role!=='EMPLOYEE'||!u.employeeId)throw Error('Employee access required.');
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const task=rows_('tasks').find(x=>String(x.id)===String(q.id));
+    if(!task||!visible_(u,'tasks',task)||String(task.employeeId)!==String(u.employeeId))throw Error('Assignment not found or not assigned to you.');
+    if(['COMPLETED','CANCELLED','SUBMITTED_FOR_VERIFICATION'].includes(String(task.status||'').toUpperCase()))throw Error('This assignment cannot be submitted for cancellation.');
+    if(String(task.cancellationStatus||'').toUpperCase()==='PENDING')throw Error('A cancellation request is already awaiting Admin approval.');
+    const now=iso_(),reason=String(q.reason||'').trim().slice(0,500);
+    task.cancellationStatus='PENDING';task.cancellationRequestedAt=now;task.cancellationRequestedBy=u.employeeId;task.cancellationReason=reason;task.updatedAt=now;
+    write_('tasks',task.id,task);activity_(u,'TASK_CANCELLATION_REQUESTED','tasks',task.id,task.jobNumber||task.title);
+    rows_('users').filter(a=>isAdmin_(a)&&String(a.status||'ACTIVE').toUpperCase()==='ACTIVE').forEach(a=>{try{rawAppend_('DB_NOTIFICATIONS',{id:uid_(),userId:a.id,title:'Task cancellation approval required',message:String(u.name||u.username)+' requested cancellation of '+String(task.jobNumber||task.title||'an assignment')+'.',type:'TASK_CANCELLATION_APPROVAL',relatedId:task.id,readAt:'',createdAt:now});}catch(e){logError_(e);}});
+    return {submitted:true,cancellationStatus:'PENDING',task:publicRec_('tasks',task)};
+  }finally{lock.releaseLock();}
+}
+function reviewTaskCancellation_(admin,q){
+  needAdmin_(admin);
+  const id=String(q.id||''),decision=String(q.decision||'').toUpperCase(),note=String(q.reason||'').trim().slice(0,500);
+  if(!id||!['APPROVE','REJECT'].includes(decision))throw Error('Select a task and a valid approval decision.');
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const task=rows_('tasks').find(x=>String(x.id)===id);
+    if(!task||String(task.cancellationStatus||'').toUpperCase()!=='PENDING')throw Error('This cancellation request is no longer awaiting approval.');
+    const now=iso_();task.cancellationStatus=decision==='APPROVE'?'APPROVED':'REJECTED';task.cancellationReviewNote=note;task.cancellationReviewedAt=now;task.cancellationReviewedBy=admin.id;
+    if(decision==='APPROVE'){task.status='CANCELLED';task.completedAt='';}
+    task.updatedAt=now;write_('tasks',task.id,task);activity_(admin,decision+'_TASK_CANCELLATION','tasks',task.id,task.jobNumber||task.title);
+    const employee=rows_('users').find(x=>String(x.role)==='EMPLOYEE'&&String(x.employeeId)===String(task.employeeId));
+    if(employee)try{rawAppend_('DB_NOTIFICATIONS',{id:uid_(),userId:employee.id,title:'Task cancellation '+(decision==='APPROVE'?'approved':'rejected'),message:'Your cancellation request for '+String(task.jobNumber||task.title||'the assignment')+' was '+(decision==='APPROVE'?'approved. The task is now cancelled.':'rejected.')+(note?' Admin note: '+note:''),type:'TASK_CANCELLATION',relatedId:task.id,readAt:'',createdAt:now});}catch(e){logError_(e);}
+    return {task:publicRec_('tasks',task),decision};
+  }finally{lock.releaseLock();}
 }
 function submitTaskForVerification_(u,q){
   if(u.role!=='EMPLOYEE'||!u.employeeId)throw Error('Employee access required.');
@@ -757,8 +800,9 @@ function adminApprovals_(admin){
   });
   const pendingEmployees=employees.filter(x=>String(x.approvalStatus||'APPROVED').toUpperCase()==='PENDING_APPROVAL').map(x=>publicRec_('employees',x));
   const pendingTasks=tasks.filter(x=>String(x.status||'').toUpperCase()==='SUBMITTED_FOR_VERIFICATION'&&String(x.verificationStatus||'PENDING').toUpperCase()==='PENDING').map(x=>Object.assign(publicRec_('tasks',x),{employeeName:employeeName(x.employeeId)}));
+  const cancellationTasks=tasks.filter(x=>String(x.cancellationStatus||'').toUpperCase()==='PENDING').map(x=>Object.assign(publicRec_('tasks',x),{employeeName:employeeName(x.employeeId)}));
   const pendingLeave=leave.filter(x=>String(x.status||'PENDING').toUpperCase()==='PENDING').map(x=>Object.assign(publicRec_('leave',x),{employeeName:employeeName(x.employeeId)}));
-  return {employees:pendingEmployees,workdone:Array.from(pendingWorkdone.values()),tasks:pendingTasks,leave:pendingLeave,counts:{employees:pendingEmployees.length,workdone:pendingWorkdone.size,tasks:pendingTasks.length,leave:pendingLeave.length,total:pendingEmployees.length+pendingWorkdone.size+pendingTasks.length+pendingLeave.length}};
+  return {employees:pendingEmployees,workdone:Array.from(pendingWorkdone.values()),tasks:pendingTasks,cancellations:cancellationTasks,leave:pendingLeave,counts:{employees:pendingEmployees.length,workdone:pendingWorkdone.size,tasks:pendingTasks.length,cancellations:cancellationTasks.length,leave:pendingLeave.length,total:pendingEmployees.length+pendingWorkdone.size+pendingTasks.length+cancellationTasks.length+pendingLeave.length}};
 }
 
 function serviceRequestHistory_(u){
