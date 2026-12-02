@@ -2615,6 +2615,7 @@ const dateText=t=>t?dateForLog(t):'';
     return api('submitTaskCancellation',{id:task.id,reason});
    }
    if(dest.action==='review')return api('submitTaskForVerification',{id:task.id});
+   if(target==='pending'&&String(task.cancellationStatus||'').toUpperCase()==='PENDING')return api('withdrawTaskCancellation',{id:task.id});
    return api('setTaskStatus',{id:task.id,status:dest.status});
   };
   root.querySelectorAll('[data-dashboard-detail]').forEach(card=>{
