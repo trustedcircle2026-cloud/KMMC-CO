@@ -122,7 +122,7 @@ function route_(a,q){
   if(action==='publicEnquiry')return publicEnquiry_(q);
   if(action==='getEmployeeInvite')return getEmployeeInvite_(q);
   if(action==='submitEmployeeRegistration')return submitEmployeeRegistration_(q);
-  const restrictedWrites=['create','update','delete','createUser','createClient','quickCreateClient','updateClient','deleteClient','bulkImportClients','bulkImportEmployees','createEmployee','updateEmployee','deleteEmployee','setUserStatus','clockIn','clockOut','startTaskTimer','taskTransition','driveCreate','driveUpload','driveSave','driveRename','driveDelete','startBreak','stopBreak','updateMyEmployeeProfile','uploadMyProfilePhoto','uploadMyResume','reviewProfileChange','updateSupportTicket','submitManualWorkdoneForApproval','reviewManualWorkdoneRevision','reviewTaskVerification','reviewTaskCancellation','setTaskStatus','setTaskDueToday','setTaskDueTomorrow','submitTaskCancellation','submitTaskForVerification','startTask','completeTask','uploadDocument','sendMessage','markMessagesRead','setLeaveStatus','createInvoice','recordCollection','postReceipt','postVoucher','postPayment','cancelAccountingVoucher'];
+  const restrictedWrites=['create','update','delete','createUser','createClient','quickCreateClient','updateClient','deleteClient','bulkImportClients','bulkImportEmployees','createEmployee','updateEmployee','deleteEmployee','setUserStatus','clockIn','clockOut','startTaskTimer','taskTransition','driveCreate','driveUpload','driveSave','driveRename','driveDelete','startBreak','stopBreak','updateMyEmployeeProfile','uploadMyProfilePhoto','uploadMyResume','reviewProfileChange','updateSupportTicket','submitManualWorkdoneForApproval','saveWorkdoneDraft','publishWorkdoneDraft','reviewManualWorkdoneRevision','reviewTaskVerification','reviewTaskCancellation','setTaskStatus','setTaskDueToday','setTaskDueTomorrow','submitTaskCancellation','submitTaskForVerification','startTask','completeTask','uploadDocument','sendMessage','markMessagesRead','setLeaveStatus','createInvoice','recordCollection','postReceipt','postVoucher','postPayment','cancelAccountingVoucher'];
   if(restrictedWrites.includes(action)){const actor=auth_(q);if(actor.role==='EMPLOYEE'&&employeeApprovalStatus_(actor)!=='APPROVED')throw Error('Your account is awaiting administrator approval. This action is unavailable until approval.');}
   switch(String(a||'')){
     case 'health':return {app:'KMMC ERP API',version:KMMC.VERSION,setup:configured_()};
@@ -187,6 +187,8 @@ function route_(a,q){
     case 'startBreak':return startBreak_(auth_(q));
     case 'stopBreak':return stopBreak_(auth_(q));
     case 'submitManualWorkdoneForApproval':return submitManualWorkdoneForApproval_(auth_(q),q);
+    case 'saveWorkdoneDraft':return saveWorkdoneDraft_(auth_(q),q);
+    case 'publishWorkdoneDraft':return publishWorkdoneDraft_(auth_(q),q);
     case 'reviewManualWorkdoneRevision':return reviewManualWorkdoneRevision_(auth_(q),q);
     case 'listTransferEmployees':return listTransferEmployees_(auth_(q));
     case 'transferTask':return transferTask_(auth_(q),q);
@@ -233,12 +235,13 @@ function setupKmmcBackend(){
   });
   [['DB_SESSIONS',['id','userId','tokenHash','expiresAt','createdAt','revokedAt']],
    ['DB_SYSTEM_CONFIG',['key','value','updatedAt']],
-   ['DB_ERROR_LOG',['id','action','message','createdAt']],['DB_EMPLOYEE_INVITES',['id','email','tokenHash','expiresAt','status','createdAt','createdBy','registeredEmployeeId','registeredAt','lastSentAt']]].forEach(x=>{
+   ['DB_ERROR_LOG',['id','action','message','createdAt']],['DB_WORKDONE_DRAFTS',['id','employeeId','workDate','draftJson','status','savedAt','publishedAt','publishResult']],['DB_WORKDONE_PUBLISH_LOG',['id','employeeId','workDate','attemptNo','publicationStatus','source','createdAt']],['DB_EMPLOYEE_INVITES',['id','email','tokenHash','expiresAt','status','createdAt','createdBy','registeredEmployeeId','registeredAt','lastSentAt']]].forEach(x=>{
     let sh=ss.getSheetByName(x[0])||ss.insertSheet(x[0]);if(!sh.getLastRow())sh.appendRow(x[1]);sh.setFrozenRows(1);
   });
   const p=PropertiesService.getScriptProperties();
   if(p.getProperty('KMMC_DOCUMENTS_FOLDER_ID'))ensureClientDocumentationRoot_();
   installAutoClockOutTrigger_();
+  installWorkdoneNightPublishTrigger_();
   if(!p.getProperty(KMMC.SECRET_PROP))p.setProperty(KMMC.SECRET_PROP,Utilities.getUuid()+Utilities.getUuid());
   return 'Database tabs initialized. Next run setupKmmcAdminFromProperties().';
 }
@@ -433,23 +436,96 @@ function list_(u,q){
 }
 function get_(u,q){const k=module_(q.module);authorize_(u,k,'read');const r=rows_(k).find(x=>x.id===String(q.id));if(!r||!visible_(u,k,r))throw Error('Record not found/access denied.');return publicRec_(k,r);}
 
+function workdonePublishAttempts_(employeeId,day){
+  return rawRows_('DB_WORKDONE_PUBLISH_LOG').filter(x=>String(x.employeeId)===String(employeeId)&&String(x.workDate)===String(day)).length;
+}
+function workdoneRecordsFromDraft_(employeeId,draft){
+  const day=String(draft.date||draft.workDate||'').trim();
+  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(day))throw Error('A valid Workdone date is required.');
+  const rows=Array.isArray(draft.rows)?draft.rows:[];if(!rows.length)throw Error('No Workdone lines found in the saved draft.');
+  if(rows.length>100)throw Error('A Workdone draft cannot contain more than 100 lines.');
+  const out=[];
+  rows.forEach((r,i)=>{
+    const from=String(r.from||'').trim(),to=String(r.to||'').trim(),status=String(r.status||'Completed'),isBreak=status==='Break';
+    const jobNumber=String(r.jobNumber||'').trim(),clientId=String(r.clientId||''),taskId=String(r.taskId||''),description=String(r.description||'').trim(),calls=Math.max(0,Number(r.calls)||0);
+    if(!from&&!to&&!jobNumber&&!clientId&&!taskId&&!description&&!r.status&&!r.calls)return;
+    if(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(from))throw Error('Enter a valid From time on line '+(i+1)+'.');
+    if(to&&!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(to))throw Error('Enter a valid To time on line '+(i+1)+'.');
+    if(isBreak&&!to)throw Error('Enter an Out time for break line '+(i+1)+'.');
+    if(to&&to<from)throw Error('Out time cannot be earlier than From time on line '+(i+1)+'.');
+    if(i>0){const prev=String(rows[i-1].to||'');if(prev&&from!==prev)throw Error('Line '+(i+1)+' must start at the previous line Out time ('+prev+').');}
+    const startTime=day+'T'+from+':00+05:30',endTime=to?day+'T'+to+':00+05:30':'',seconds=endTime?Math.max(0,Math.floor((Date.parse(endTime)-Date.parse(startTime))/1000)):0;
+    out.push({employeeId:String(employeeId),workDate:day,entryType:isBreak?'BREAK':'WORK',jobNumber:isBreak?'250':jobNumber,clientId:isBreak?'':clientId,taskId:isBreak?'':taskId,startTime,endTime,minutes:Math.round(seconds/60),seconds,description:isBreak?'':description,calls:isBreak?0:calls,source:'MANUAL',isManual:true,status:isBreak?'Break':status,revisionScope:'FULL_DAY',workdoneInTime:String(draft.workdoneIn||''),workdoneOutTime:String(draft.workdoneOut||'')});
+  });
+  if(!out.length)throw Error('Enter at least one work line before publishing.');
+  return {day,records:out};
+}
+function publishWorkdoneRecords_(employeeId,records,options){
+  const opts=options||{},force=opts.force===true,day=String(records[0].workDate||''),now=iso_(),attempt=workdonePublishAttempts_(employeeId,day)+1,needsApproval=!force&&attempt>2,group=uid_(),created=[];
+  if(!records.length)throw Error('No Workdone records supplied.');
+  if(records.some(x=>String(x.employeeId)!==String(employeeId)||String(x.workDate)!==day))throw Error('All Workdone lines must belong to the same employee and work date.');
+  records.forEach(x=>{
+    if(!['WORK','BREAK'].includes(String(x.entryType||'').toUpperCase()))throw Error('Only WORK and BREAK entries can be published.');
+    const r=sanitize_('time',Object.assign({},x,{publicationStatus:needsApproval?'PENDING_APPROVAL':'PUBLISHED',revisionGroupId:group,logTime:now}));
+    r.id=uid_();r.createdAt=now;r.updatedAt=now;append_('time',r);created.push(r);
+  });
+  if(!needsApproval){
+    const fullDay=records.some(x=>String(x.revisionScope||'')==='FULL_DAY');
+    rows_('time').filter(x=>String(x.employeeId)===String(employeeId)&&String(x.workDate)===day&&String(x.revisionGroupId||'')!==group&&['WORK','BREAK'].includes(String(x.entryType||'').toUpperCase())&&String(x.publicationStatus||'PUBLISHED')==='PUBLISHED'&&(fullDay||(String(x.source||'').toUpperCase()==='MANUAL'&&x.isManual===true))).forEach(old=>{old.publicationStatus='SUPERSEDED';old.updatedAt=now;write_('time',old.id,old);});
+  }else{
+    const admins=rows_('users').filter(a=>isAdmin_(a)&&String(a.status||'ACTIVE').toUpperCase()==='ACTIVE');
+    admins.forEach(a=>{try{rawAppend_('DB_NOTIFICATIONS',{id:uid_(),userId:a.id,title:'Workdone revision approval required',message:String(opts.employeeName||employeeId)+' submitted '+created.length+' revised work line(s) for '+day+'. Publication attempt '+attempt+'. Revision: '+group,type:'WORKDONE_APPROVAL',relatedId:group,readAt:'',createdAt:now});}catch(e){logError_(e);}});
+  }
+  rawAppend_('DB_WORKDONE_PUBLISH_LOG',{id:uid_(),employeeId:String(employeeId),workDate:day,attemptNo:attempt,publicationStatus:needsApproval?'PENDING_APPROVAL':'PUBLISHED',source:opts.source||'EMPLOYEE',createdAt:now});
+  if(opts.draftId){const sh=sheet_('DB_WORKDONE_DRAFTS'),draftRow=rawRows_('DB_WORKDONE_DRAFTS').find(x=>String(x.id)===String(opts.draftId));if(draftRow){draftRow.status='PUBLISHED';draftRow.publishedAt=now;draftRow.publishResult=needsApproval?'PENDING_APPROVAL':'PUBLISHED';rawWrite_('DB_WORKDONE_DRAFTS',draftRow.id,draftRow);}}
+  if(opts.actor)activity_(opts.actor,needsApproval?'SUBMIT_WORKDONE_REVISION':'PUBLISH_WORKDONE','time',group,created.length+' line(s); attempt '+attempt);
+  return {submitted:true,published:!needsApproval,requiresApproval:needsApproval,publicationStatus:needsApproval?'PENDING_APPROVAL':'PUBLISHED',revisionGroupId:group,count:created.length,attemptNo:attempt,remainingDirectPublications:Math.max(0,2-attempt),logTime:now};
+}
 function submitManualWorkdoneForApproval_(u,q){
   if(u.role!=='EMPLOYEE'||!u.employeeId)throw Error('Employee access required.');
   ensureHeaders_(sheet_(KMMC.M.time.s),KMMC.M.time.h);
   const records=Array.isArray(q.records)?q.records:[];if(!records.length)throw Error('No revised work lines supplied.');
   if(records.length>100)throw Error('A revision cannot contain more than 100 work lines.');
-  const group=uid_(),now=iso_(),created=[];
-  records.forEach(x=>{
-    if(String(x.employeeId||'')!==String(u.employeeId))throw Error('Employee mismatch in revised work line.');
-    if(!['WORK','BREAK'].includes(String(x.entryType||'').toUpperCase()))throw Error('Only workdone time lines can be submitted for approval.');
-    const r=sanitize_('time',Object.assign({},x,{publicationStatus:'PENDING_APPROVAL',revisionGroupId:group,logTime:now}));
-    ownership_(u,'time',r,false);r.id=uid_();r.createdAt=now;r.updatedAt=now;append_('time',r);created.push(r);
-  });
-  const admins=rows_('users').filter(x=>isAdmin_(x)&&String(x.status||'ACTIVE').toUpperCase()==='ACTIVE');
-  admins.forEach(a=>{try{rawAppend_('DB_NOTIFICATIONS',{id:uid_(),userId:a.id,title:'Workdone revision approval required',message:String(u.name||u.username)+' submitted '+created.length+' revised work line(s) for '+String(created[0].workDate||'')+'. Revision: '+group,type:'WORKDONE_APPROVAL',relatedId:group,readAt:'',createdAt:now});}catch(e){logError_(e);}});
-  activity_(u,'SUBMIT_WORKDONE_REVISION','time',group,String(created.length)+' line(s)');
-  return {submitted:true,publicationStatus:'PENDING_APPROVAL',revisionGroupId:group,count:created.length,logTime:now};
+  return publishWorkdoneRecords_(u.employeeId,records,{actor:u,employeeName:u.name,source:'EMPLOYEE_EDIT'});
 }
+function saveWorkdoneDraft_(u,q){
+  if(u.role!=='EMPLOYEE'||!u.employeeId)throw Error('Employee access required.');
+  const draft=q.draft||{},day=String(draft.date||'').trim();
+  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(day))throw Error('A valid Workdone date is required.');
+  if(!Array.isArray(draft.rows)||draft.rows.length>100)throw Error('Draft must contain up to 100 work lines.');
+  const json=JSON.stringify(draft);if(json.length>45000)throw Error('Workdone draft is too large to save.');
+  const sh=sheet_('DB_WORKDONE_DRAFTS'),existing=rawRows_('DB_WORKDONE_DRAFTS').find(x=>String(x.employeeId)===String(u.employeeId)&&String(x.workDate)===day&&String(x.status)==='DRAFT'),now=iso_();
+  const rec={id:existing?existing.id:uid_(),employeeId:String(u.employeeId),workDate:day,draftJson:json,status:'DRAFT',savedAt:now,publishedAt:'',publishResult:''};
+  if(existing)rawWrite_('DB_WORKDONE_DRAFTS',existing.id,rec);else rawAppend_('DB_WORKDONE_DRAFTS',rec);
+  return {saved:true,workDate:day,savedAt:now};
+}
+function publishWorkdoneDraft_(u,q){
+  if(u.role!=='EMPLOYEE'||!u.employeeId)throw Error('Employee access required.');
+  const draft=q.draft||{},day=String(draft.date||'').trim();
+  if(!day)throw Error('Workdone date is required.');
+  const saved=saveWorkdoneDraft_(u,{draft});
+  const row=rawRows_('DB_WORKDONE_DRAFTS').find(x=>String(x.employeeId)===String(u.employeeId)&&String(x.workDate)===day&&String(x.status)==='DRAFT');
+  const parsed=workdoneRecordsFromDraft_(u.employeeId,draft);
+  return publishWorkdoneRecords_(u.employeeId,parsed.records,{actor:u,employeeName:u.name,source:'EMPLOYEE',draftId:row&&row.id});
+}
+function autoPublishWorkdoneDraftsAtNinePm(){
+  const now=new Date(),clock=localClock_(now);if(clock<'21:00:00')return 'Before 9 PM IST.';
+  const day=localDay_(now),props=PropertiesService.getScriptProperties(),last=String(props.getProperty('KMMC_WORKDONE_AUTO_PUBLISH_DAY')||'');
+  if(last===day)return 'Workdone drafts already processed for '+day+'.';
+  const lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{
+    const drafts=rawRows_('DB_WORKDONE_DRAFTS').filter(x=>String(x.status)==='DRAFT'&&String(x.workDate)<=day),results=[];
+    drafts.forEach(row=>{try{const draft=JSON.parse(row.draftJson||'{}'),parsed=workdoneRecordsFromDraft_(row.employeeId,draft);const result=publishWorkdoneRecords_(row.employeeId,parsed.records,{force:true,source:'AUTO_9PM',draftId:row.id});results.push({employeeId:row.employeeId,workDate:row.workDate,result});}catch(e){logError_({action:'AUTO_PUBLISH_WORKDONE',message:String(e&&e.message||e)});}});
+    props.setProperty('KMMC_WORKDONE_AUTO_PUBLISH_DAY',day);
+    return 'Auto-published '+results.length+' Workdone draft(s) for '+day+'.';
+  }finally{lock.releaseLock();}
+}
+function installWorkdoneNightPublishTrigger_(){
+  const name='autoPublishWorkdoneDraftsAtNinePm';
+  ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()===name).forEach(t=>ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger(name).timeBased().everyMinutes(5).create();
+}
+
 function reviewManualWorkdoneRevision_(admin,q){
   needAdmin_(admin);const group=String(q.revisionGroupId||''),decision=String(q.decision||'').toUpperCase();
   if(!group||!['APPROVE','REJECT'].includes(decision))throw Error('A revision and valid decision are required.');
