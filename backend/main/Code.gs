@@ -436,8 +436,9 @@ function list_(u,q){
 }
 function get_(u,q){const k=module_(q.module);authorize_(u,k,'read');const r=rows_(k).find(x=>x.id===String(q.id));if(!r||!visible_(u,k,r))throw Error('Record not found/access denied.');return publicRec_(k,r);}
 
+function ensureWorkdoneSupportSheets_(){const ss=db_(),defs=[['DB_WORKDONE_DRAFTS',['id','employeeId','workDate','draftJson','status','savedAt','publishedAt','publishResult']],['DB_WORKDONE_PUBLISH_LOG',['id','employeeId','workDate','attemptNo','publicationStatus','source','createdAt']]];defs.forEach(([name,headers])=>{let sh=ss.getSheetByName(name);if(!sh){sh=ss.insertSheet(name);sh.appendRow(headers);sh.setFrozenRows(1);}else ensureHeaders_(sh,headers);});}
 function workdonePublishAttempts_(employeeId,day){
-  return rawRows_('DB_WORKDONE_PUBLISH_LOG').filter(x=>String(x.employeeId)===String(employeeId)&&String(x.workDate)===String(day)).length;
+  ensureWorkdoneSupportSheets_();return rawRows_('DB_WORKDONE_PUBLISH_LOG').filter(x=>String(x.employeeId)===String(employeeId)&&String(x.workDate)===String(day)).length;
 }
 function workdoneRecordsFromDraft_(employeeId,draft){
   const day=String(draft.date||draft.workDate||'').trim();
@@ -489,7 +490,7 @@ function submitManualWorkdoneForApproval_(u,q){
   return publishWorkdoneRecords_(u.employeeId,records,{actor:u,employeeName:u.name,source:'EMPLOYEE_EDIT'});
 }
 function saveWorkdoneDraft_(u,q){
-  if(u.role!=='EMPLOYEE'||!u.employeeId)throw Error('Employee access required.');
+  ensureWorkdoneSupportSheets_();if(u.role!=='EMPLOYEE'||!u.employeeId)throw Error('Employee access required.');
   const draft=q.draft||{},day=String(draft.date||'').trim();
   if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(day))throw Error('A valid Workdone date is required.');
   if(!Array.isArray(draft.rows)||draft.rows.length>100)throw Error('Draft must contain up to 100 work lines.');
@@ -509,7 +510,7 @@ function publishWorkdoneDraft_(u,q){
   return publishWorkdoneRecords_(u.employeeId,parsed.records,{actor:u,employeeName:u.name,source:'EMPLOYEE',draftId:row&&row.id});
 }
 function autoPublishWorkdoneDraftsAtNinePm(){
-  const now=new Date(),clock=localClock_(now);if(clock<'21:00:00')return 'Before 9 PM IST.';
+  ensureWorkdoneSupportSheets_();const now=new Date(),clock=localClock_(now);if(clock<'21:00:00')return 'Before 9 PM IST.';
   const day=localDay_(now),props=PropertiesService.getScriptProperties(),last=String(props.getProperty('KMMC_WORKDONE_AUTO_PUBLISH_DAY')||'');
   if(last===day)return 'Workdone drafts already processed for '+day+'.';
   const lock=LockService.getScriptLock();lock.waitLock(30000);
