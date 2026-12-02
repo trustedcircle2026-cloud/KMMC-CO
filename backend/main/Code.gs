@@ -443,8 +443,8 @@ function workdonePublishAttempts_(employeeId,day){
 }
 function normalizeWorkdoneDate_(value){
   const v=String(value||'').trim();let y,m,d,match;
-  if((match=v.match(/^(\\d{4})-(\\d{1,2})-(\\d{1,2})$/))){y=Number(match[1]);m=Number(match[2]);d=Number(match[3]);}
-  else if((match=v.match(/^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4})$/))){d=Number(match[1]);m=Number(match[2]);y=Number(match[3]);}
+  if((match=v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))){y=Number(match[1]);m=Number(match[2]);d=Number(match[3]);}
+  else if((match=v.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/))){d=Number(match[1]);m=Number(match[2]);y=Number(match[3]);}
   else throw Error('A valid Workdone date is required.');
   const dt=new Date(Date.UTC(y,m-1,d));if(dt.getUTCFullYear()!==y||dt.getUTCMonth()!==m-1||dt.getUTCDate()!==d)throw Error('A valid Workdone date is required.');
   return String(y).padStart(4,'0')+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
