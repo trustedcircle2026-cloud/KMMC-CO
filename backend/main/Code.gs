@@ -515,10 +515,10 @@ function autoPublishWorkdoneDraftsAtNinePm(){
   if(last===day)return 'Workdone drafts already processed for '+day+'.';
   const lock=LockService.getScriptLock();lock.waitLock(30000);
   try{
-    const drafts=rawRows_('DB_WORKDONE_DRAFTS').filter(x=>String(x.status)==='DRAFT'&&String(x.workDate)<=day),results=[];
-    drafts.forEach(row=>{try{const draft=JSON.parse(row.draftJson||'{}'),parsed=workdoneRecordsFromDraft_(row.employeeId,draft);const result=publishWorkdoneRecords_(row.employeeId,parsed.records,{force:true,source:'AUTO_9PM',draftId:row.id});results.push({employeeId:row.employeeId,workDate:row.workDate,result});}catch(e){logError_({action:'AUTO_PUBLISH_WORKDONE',message:String(e&&e.message||e)});}});
-    props.setProperty('KMMC_WORKDONE_AUTO_PUBLISH_DAY',day);
-    return 'Auto-published '+results.length+' Workdone draft(s) for '+day+'.';
+    const drafts=rawRows_('DB_WORKDONE_DRAFTS').filter(x=>String(x.status)==='DRAFT'&&String(x.workDate)<=day),results=[];let failed=0;
+    drafts.forEach(row=>{try{const draft=JSON.parse(row.draftJson||'{}'),parsed=workdoneRecordsFromDraft_(row.employeeId,draft);const result=publishWorkdoneRecords_(row.employeeId,parsed.records,{force:true,source:'AUTO_9PM',draftId:row.id});results.push({employeeId:row.employeeId,workDate:row.workDate,result});}catch(e){failed++;logError_({action:'AUTO_PUBLISH_WORKDONE',message:String(e&&e.message||e)});}});
+    if(!failed)props.setProperty('KMMC_WORKDONE_AUTO_PUBLISH_DAY',day);
+    return 'Auto-published '+results.length+' Workdone draft(s) for '+day+'. Failed: '+failed+'.';
   }finally{lock.releaseLock();}
 }
 function installWorkdoneNightPublishTrigger_(){
