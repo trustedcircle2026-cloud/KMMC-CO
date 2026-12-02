@@ -196,6 +196,7 @@ function route_(a,q){
     case 'setTaskDueToday':return setTaskDueToday_(auth_(q),q);
     case 'setTaskDueTomorrow':return setTaskDueTomorrow_(auth_(q),q);
     case 'submitTaskCancellation':return submitTaskCancellation_(auth_(q),q);
+    case 'withdrawTaskCancellation':return withdrawTaskCancellation_(auth_(q),q);
     case 'reviewTaskCancellation':return reviewTaskCancellation_(auth_(q),q);
     case 'submitTaskForVerification':return submitTaskForVerification_(auth_(q),q);
     case 'adminApprovals':return adminApprovals_(auth_(q));
@@ -440,9 +441,16 @@ function ensureWorkdoneSupportSheets_(){const ss=db_(),defs=[['DB_WORKDONE_DRAFT
 function workdonePublishAttempts_(employeeId,day){
   ensureWorkdoneSupportSheets_();return rawRows_('DB_WORKDONE_PUBLISH_LOG').filter(x=>String(x.employeeId)===String(employeeId)&&String(x.workDate)===String(day)).length;
 }
+function normalizeWorkdoneDate_(value){
+  const v=String(value||'').trim();let y,m,d,match;
+  if((match=v.match(/^(\\d{4})-(\\d{1,2})-(\\d{1,2})$/))){y=Number(match[1]);m=Number(match[2]);d=Number(match[3]);}
+  else if((match=v.match(/^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4})$/))){d=Number(match[1]);m=Number(match[2]);y=Number(match[3]);}
+  else throw Error('A valid Workdone date is required.');
+  const dt=new Date(Date.UTC(y,m-1,d));if(dt.getUTCFullYear()!==y||dt.getUTCMonth()!==m-1||dt.getUTCDate()!==d)throw Error('A valid Workdone date is required.');
+  return String(y).padStart(4,'0')+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+}
 function workdoneRecordsFromDraft_(employeeId,draft){
-  const day=String(draft.date||draft.workDate||'').trim();
-  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(day))throw Error('A valid Workdone date is required.');
+  const day=normalizeWorkdoneDate_(draft.date||draft.workDate);
   const rows=Array.isArray(draft.rows)?draft.rows:[];if(!rows.length)throw Error('No Workdone lines found in the saved draft.');
   if(rows.length>100)throw Error('A Workdone draft cannot contain more than 100 lines.');
   const out=[];
@@ -491,8 +499,7 @@ function submitManualWorkdoneForApproval_(u,q){
 }
 function saveWorkdoneDraft_(u,q){
   ensureWorkdoneSupportSheets_();if(u.role!=='EMPLOYEE'||!u.employeeId)throw Error('Employee access required.');
-  const draft=q.draft||{},day=String(draft.date||'').trim();
-  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(day))throw Error('A valid Workdone date is required.');
+  const draft=q.draft||{},day=normalizeWorkdoneDate_(draft.date||draft.workDate);draft.date=day;
   if(!Array.isArray(draft.rows)||draft.rows.length>100)throw Error('Draft must contain up to 100 work lines.');
   const json=JSON.stringify(draft);if(json.length>45000)throw Error('Workdone draft is too large to save.');
   const sh=sheet_('DB_WORKDONE_DRAFTS'),existing=rawRows_('DB_WORKDONE_DRAFTS').find(x=>String(x.employeeId)===String(u.employeeId)&&String(x.workDate)===day&&String(x.status)==='DRAFT'),now=iso_();
@@ -502,8 +509,7 @@ function saveWorkdoneDraft_(u,q){
 }
 function publishWorkdoneDraft_(u,q){
   if(u.role!=='EMPLOYEE'||!u.employeeId)throw Error('Employee access required.');
-  const draft=q.draft||{},day=String(draft.date||'').trim();
-  if(!day)throw Error('Workdone date is required.');
+  const draft=q.draft||{},day=normalizeWorkdoneDate_(draft.date||draft.workDate);draft.date=day;
   const saved=saveWorkdoneDraft_(u,{draft});
   const row=rawRows_('DB_WORKDONE_DRAFTS').find(x=>String(x.employeeId)===String(u.employeeId)&&String(x.workDate)===day&&String(x.status)==='DRAFT');
   const parsed=workdoneRecordsFromDraft_(u.employeeId,draft);
@@ -826,6 +832,20 @@ function reviewTaskCancellation_(admin,q){
     const employee=rows_('users').find(x=>String(x.role)==='EMPLOYEE'&&String(x.employeeId)===String(task.employeeId));
     if(employee)try{rawAppend_('DB_NOTIFICATIONS',{id:uid_(),userId:employee.id,title:'Task cancellation '+(decision==='APPROVE'?'approved':'rejected'),message:'Your cancellation request for '+String(task.jobNumber||task.title||'the assignment')+' was '+(decision==='APPROVE'?'approved. The task is now cancelled.':'rejected.')+(note?' Admin note: '+note:''),type:'TASK_CANCELLATION',relatedId:task.id,readAt:'',createdAt:now});}catch(e){logError_(e);}
     return {task:publicRec_('tasks',task),decision};
+  }finally{lock.releaseLock();}
+}
+function withdrawTaskCancellation_(u,q){
+  if(u.role!=='EMPLOYEE'||!u.employeeId)throw Error('Employee access required.');
+  ensureHeaders_(sheet_(KMMC.M.tasks.s),KMMC.M.tasks.h);
+  const lock=LockService.getScriptLock();lock.waitLock(10000);
+  try{
+    const task=rows_('tasks').find(x=>String(x.id)===String(q.id));
+    if(!task||!visible_(u,'tasks',task)||String(task.employeeId)!==String(u.employeeId))throw Error('Assignment not found or not assigned to you.');
+    if(String(task.cancellationStatus||'').toUpperCase()!=='PENDING')throw Error('Only a cancellation request awaiting Admin approval can be withdrawn.');
+    const now=iso_();task.cancellationStatus='WITHDRAWN';task.cancellationWithdrawnAt=now;task.cancellationWithdrawnBy=u.employeeId;task.cancellationReviewNote='Withdrawn by employee before Admin decision.';task.status='PAUSED';task.completedAt='';task.updatedAt=now;
+    write_('tasks',task.id,task);activity_(u,'WITHDRAW_TASK_CANCELLATION','tasks',task.id,task.jobNumber||task.title);
+    rows_('users').filter(a=>isAdmin_(a)&&String(a.status||'ACTIVE').toUpperCase()==='ACTIVE').forEach(a=>{try{rawAppend_('DB_NOTIFICATIONS',{id:uid_(),userId:a.id,title:'Task cancellation request withdrawn',message:String(u.name||u.username)+' withdrew the cancellation request for '+String(task.jobNumber||task.title||'an assignment')+'. The task has returned to Pending Task.',type:'TASK_CANCELLATION_WITHDRAWN',relatedId:task.id,readAt:'',createdAt:now});}catch(e){logError_(e);}});
+    return {withdrawn:true,task:publicRec_('tasks',task)};
   }finally{lock.releaseLock();}
 }
 function submitTaskForVerification_(u,q){
