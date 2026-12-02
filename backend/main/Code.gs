@@ -761,6 +761,7 @@ function setTaskStatus_(u,q){
   const r=rows_('tasks').find(x=>String(x.id)===String(q.id));
   if(!r||!visible_(u,'tasks',r))throw Error('Task not found/access denied.');
   if(u.role==='EMPLOYEE'&&String(r.employeeId)!==String(u.employeeId))throw Error('Task is not assigned to you.');
+  if(u.role==='EMPLOYEE'&&String(r.cancellationStatus||'').toUpperCase()==='APPROVED')throw Error('Admin has approved this cancellation. The task can no longer be moved back.');
   const status=String(q.status||'').toUpperCase();
   if(!['ASSIGNED','ACCEPTED','IN_PROGRESS','PAUSED','TRANSFERRED','COMPLETED','CANCELLED','WAITING_FOR_CLIENT_CONFIRMATION'].includes(status))throw Error('Invalid task status.');
   if(u.role==='EMPLOYEE'){
