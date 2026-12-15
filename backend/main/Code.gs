@@ -187,6 +187,7 @@ function route_(a,q){
     case 'startBreak':return startBreak_(auth_(q));
     case 'stopBreak':return stopBreak_(auth_(q));
     case 'submitManualWorkdoneForApproval':return submitManualWorkdoneForApproval_(auth_(q),q);
+    case 'getMyWorkdoneDrafts':return getMyWorkdoneDrafts_(auth_(q));
     case 'saveWorkdoneDraft':return saveWorkdoneDraft_(auth_(q),q);
     case 'publishWorkdoneDraft':return publishWorkdoneDraft_(auth_(q),q);
     case 'reviewManualWorkdoneRevision':return reviewManualWorkdoneRevision_(auth_(q),q);
@@ -496,6 +497,16 @@ function submitManualWorkdoneForApproval_(u,q){
   const records=Array.isArray(q.records)?q.records:[];if(!records.length)throw Error('No revised work lines supplied.');
   if(records.length>100)throw Error('A revision cannot contain more than 100 work lines.');
   return publishWorkdoneRecords_(u.employeeId,records,{actor:u,employeeName:u.name,source:'EMPLOYEE_EDIT'});
+}
+function getMyWorkdoneDrafts_(u){
+  if(u.role!=='EMPLOYEE'||!u.employeeId)throw Error('Employee access required.');
+  ensureWorkdoneSupportSheets_();
+  return {records:rawRows_('DB_WORKDONE_DRAFTS')
+    .filter(x=>String(x.employeeId)===String(u.employeeId)&&String(x.status)==='DRAFT')
+    .map(x=>{let draft={};try{draft=JSON.parse(x.draftJson||'{}');}catch(e){}
+      return {id:String(x.id||''),workDate:String(x.workDate||draft.date||''),savedAt:String(x.savedAt||''),status:'DRAFT',draft};
+    })
+    .sort((a,b)=>String(b.workDate).localeCompare(String(a.workDate))||String(b.savedAt).localeCompare(String(a.savedAt)))};
 }
 function saveWorkdoneDraft_(u,q){
   ensureWorkdoneSupportSheets_();if(u.role!=='EMPLOYEE'||!u.employeeId)throw Error('Employee access required.');
