@@ -760,6 +760,13 @@ body[data-active-module="dashboard"]{background:#f5f7fa;}
 .employee-profile-action-icon .employee-profile-svg-icon{width:15px;height:15px}
 @media(max-width:760px){.employee-profile-heading-actions{flex-wrap:wrap}.employee-profile-heading-actions button{font-size:11px;padding:7px 9px}}
 .employee-reports-group{position:relative;display:flex;align-items:stretch}.employee-reports-dropdown{position:absolute;top:100%;left:0;z-index:140;min-width:185px;padding:6px;background:#fff;border:1px solid #d7e0e6;box-shadow:0 12px 30px #10283a25;display:none;flex-direction:column}.employee-reports-dropdown.is-open{display:flex}.employee-reports-dropdown .nav-link{width:100%;min-height:38px;padding:9px 12px;text-align:left;background:#fff;color:#263b4b;border:0}.employee-reports-dropdown .nav-link:hover{background:#edf3f8;color:#16436b}
+
+/* Employee Reports submenu: enforce readable text on the white dropdown panel. */
+#employeeReportsDropdown{background:#fff!important;border:1px solid #d7e0e6!important;}
+#employeeReportsDropdown .nav-link,
+#employeeReportsDropdown button[data-report-view]{color:#173b59!important;background:#fff!important;opacity:1!important;text-shadow:none!important;}
+#employeeReportsDropdown .nav-link:hover,
+#employeeReportsDropdown button[data-report-view]:hover{color:#123d60!important;background:#eaf2f8!important;}
 </style>
   <link rel="stylesheet" href="theme.css"><style id="kmmc-cormorant-global">html,body,body *{font-family:"Cormorant Garamond",Georgia,serif!important;font-style:normal!important}em,i{font-style:normal!important}
 .manual-workdone-sheet{table-layout:fixed;width:100%;border-collapse:collapse;min-width:1180px}.manual-workdone-sheet .manual-date-cell{vertical-align:middle;text-align:center;font-weight:700;min-width:95px;line-height:1.55}.manual-workdone-sheet .manual-weekday{font-size:11px;font-weight:500;color:#536779}.manual-workdone-sheet input[type=time]{min-width:108px;width:100%}.manual-workdone-sheet td{vertical-align:middle}.manual-workdone-sheet .manual-editor{display:none}.manual-workdone-capture.manual-editing .manual-editor{display:block}.manual-workdone-capture.manual-editing .manual-view{display:none}.manual-workdone-sheet .manual-editor input,.manual-workdone-sheet .manual-editor select{width:100%;min-width:80px;box-sizing:border-box}.manual-workdone-toolbar-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.manual-workdone-sheet .manual-in-row td,.manual-workdone-sheet .manual-out-row td{font-weight:600}.manual-workdone-overlay{display:none;position:fixed;inset:0;z-index:10050;background:rgba(13,31,48,.48);align-items:center;justify-content:center;padding:20px;}
