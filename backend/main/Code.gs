@@ -187,6 +187,8 @@ function route_(a,q){
     case 'startBreak':return startBreak_(auth_(q));
     case 'stopBreak':return stopBreak_(auth_(q));
     case 'submitManualWorkdoneForApproval':return submitManualWorkdoneForApproval_(auth_(q),q);
+    case 'getMyEmployeePreferences':return getMyEmployeePreferences_(auth_(q));
+    case 'saveMyEmployeePreferences':return saveMyEmployeePreferences_(auth_(q),q);
     case 'getMyWorkdoneDrafts':return getMyWorkdoneDrafts_(auth_(q));
     case 'saveWorkdoneDraft':return saveWorkdoneDraft_(auth_(q),q);
     case 'publishWorkdoneDraft':return publishWorkdoneDraft_(auth_(q),q);
@@ -243,7 +245,7 @@ function setupKmmcBackend(){
   const p=PropertiesService.getScriptProperties();
   if(p.getProperty('KMMC_DOCUMENTS_FOLDER_ID'))ensureClientDocumentationRoot_();
   installAutoClockOutTrigger_();
-  installWorkdoneNightPublishTrigger_();
+  removeWorkdoneNightPublishTrigger_();
   if(!p.getProperty(KMMC.SECRET_PROP))p.setProperty(KMMC.SECRET_PROP,Utilities.getUuid()+Utilities.getUuid());
   return 'Database tabs initialized. Next run setupKmmcAdminFromProperties().';
 }
@@ -538,10 +540,14 @@ function autoPublishWorkdoneDraftsAtNinePm(){
     return 'Auto-published '+results.length+' Workdone draft(s) for '+day+'. Failed: '+failed+'.';
   }finally{lock.releaseLock();}
 }
-function installWorkdoneNightPublishTrigger_(){
+function removeWorkdoneNightPublishTrigger_(){
   const name='autoPublishWorkdoneDraftsAtNinePm';
   ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()===name).forEach(t=>ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger(name).timeBased().everyMinutes(5).create();
+}
+// Retained only as a safe no-op for any legacy manual trigger invocation.
+function autoPublishWorkdoneDraftsAtNinePm(){
+  removeWorkdoneNightPublishTrigger_();
+  return 'Automatic 9 PM Workdone publishing is disabled. Drafts remain unpublished until the employee publishes them.';
 }
 
 function reviewManualWorkdoneRevision_(admin,q){
@@ -653,7 +659,7 @@ function openTimerSegments_(eid,day){const key=dateKey_(day);return rows_('time'
 function addTimerSegment_(u,type,now,previous){const taskId=String(previous&&(previous.taskId||previous.id)||''),task=taskId?rows_('tasks').find(x=>String(x.id)===taskId):null;const r={id:uid_(),employeeId:u.employeeId,taskId:taskId,clientId:String(previous&&previous.clientId||''),workDate:localDay_(now),entryType:type,jobNumber:String(previous&&previous.jobNumber||''),startTime:localIso_(now),endTime:'',minutes:0,seconds:0,description:type==='BREAK'?'Break timer':task?(task.title||task.description||'Assigned work'):'Unallotted Work',createdAt:iso_(),updatedAt:iso_()};append_('time',r);return r;}
 function closeTimerSegment_(r,now,recordWorkdone=true){if(!r||r.endTime)return r;const end=localIso_(now),sec=secondsBetween_(r.startTime,end);r.endTime=end;r.seconds=sec;r.minutes=Math.round(sec/60);r.updatedAt=iso_();write_('time',r.id,r);if(recordWorkdone&&String(r.entryType||'').toUpperCase()==='WORK'){const task=rows_('tasks').find(x=>String(x.id)===String(r.taskId||''));const summary=task?(task.title||task.description||'Assigned work'):'Unallotted Work';append_('workdone',{id:uid_(),employeeId:r.employeeId,workDate:dateKey_(r.workDate),jobNumber:r.jobNumber||'',taskId:r.taskId||'',clientId:r.clientId||'',summary:summary,minutes:Math.max(0,Math.round(sec/60)),createdAt:iso_(),updatedAt:iso_()});}return r;}
 function addTimerEvent_(u,type,now,previous){const r={id:uid_(),employeeId:u.employeeId,taskId:String(previous&&previous.taskId||''),clientId:String(previous&&previous.clientId||''),workDate:localDay_(now),entryType:type,jobNumber:String(previous&&previous.jobNumber||''),startTime:localIso_(now),endTime:localIso_(now),minutes:0,seconds:0,description:type.replaceAll('_',' ').toLowerCase(),createdAt:iso_(),updatedAt:iso_()};append_('time',r);return r;}
-function closeAttendance_(att,now,auto){const day=dateKey_(att.workDate),open=openTimerSegments_(att.employeeId,day);if(open.length)closeTimerSegment_(open[0],now,true);open.slice(1).forEach(r=>closeTimerSegment_(r,now,false));const last=rows_('time').filter(x=>String(x.employeeId)===String(att.employeeId)&&dateKey_(x.workDate)===day&&['WORK','BREAK'].includes(String(x.entryType).toUpperCase())).sort((a,b)=>String(b.startTime).localeCompare(String(a.startTime)))[0]||null;addTimerEvent_({employeeId:att.employeeId},'CLOCK_OUT',now,last);att.checkOut=localIso_(now);att.minutes=Math.round(secondsBetween_(att.checkIn,att.checkOut)/60);att.status=auto?'AUTO_CLOCK_OUT':'PRESENT';att.note=auto?'Automatically clocked out at 9:00 PM IST':'';att.updatedAt=iso_();write_('attendance',att.id,att);}
+function closeAttendance_(att,now,auto){const day=dateKey_(att.workDate),open=openTimerSegments_(att.employeeId,day);if(open.length){closeTimerSegment_(open[0],now,true);if(auto){open[0].autoClosedAtNinePm=true;open[0].updatedAt=iso_();write_('time',open[0].id,open[0]);}}open.slice(1).forEach(r=>closeTimerSegment_(r,now,false));const last=rows_('time').filter(x=>String(x.employeeId)===String(att.employeeId)&&dateKey_(x.workDate)===day&&['WORK','BREAK'].includes(String(x.entryType).toUpperCase())).sort((a,b)=>String(b.startTime).localeCompare(String(a.startTime)))[0]||null;addTimerEvent_({employeeId:att.employeeId},'CLOCK_OUT',now,last);att.checkOut=localIso_(now);att.minutes=Math.round(secondsBetween_(att.checkIn,att.checkOut)/60);att.status=auto?'AUTO_CLOCK_OUT':'PRESENT';att.note=auto?'Automatically clocked out at 9:00 PM IST':'';att.updatedAt=iso_();write_('attendance',att.id,att);}
 function reconcileAttendance_(eid,now){const day=localDay_(now);rows_('attendance').filter(x=>String(x.employeeId)===String(eid)&&!x.checkOut).forEach(att=>{const attDay=dateKey_(att.workDate);if(attDay<day)closeAttendance_(att,ninePm_(attDay),true);else if(attDay===day&&localClock_(now)>='21:00:00')closeAttendance_(att,ninePm_(day),true);});}
 function clockIn_(u){if(!(isAdmin_(u)||u.role==='EMPLOYEE')||!u.employeeId)throw Error('Employee access required.');const lock=LockService.getScriptLock();lock.waitLock(10000);try{const now=new Date(),day=localDay_(now);if(localClock_(now)>='21:00:00')throw Error('Clock-in is closed after 9:00 PM IST.');reconcileAttendance_(u.employeeId,now);if(rows_('attendance').some(x=>String(x.employeeId)===String(u.employeeId)&&dateKey_(x.workDate)===day&&!x.checkOut))throw Error('Already clocked in.');const stale=openTimerSegments_(u.employeeId,day);if(stale.length)closeTimerSegment_(stale[0],now,true);stale.slice(1).forEach(x=>closeTimerSegment_(x,now,false));const r={id:uid_(),employeeId:u.employeeId,workDate:day,checkIn:localIso_(now),checkOut:'',minutes:0,status:'PRESENT',note:'',createdAt:iso_(),updatedAt:iso_()};append_('attendance',r);addTimerEvent_(u,'CLOCK_IN',now,null);addTimerSegment_(u,'WORK',now,null);activity_(u,'CLOCK_IN','attendance',r.id,r.checkIn);return r;}finally{lock.releaseLock();}}
 function clockOut_(u){if(!(isAdmin_(u)||u.role==='EMPLOYEE')||!u.employeeId)throw Error('Employee access required.');const lock=LockService.getScriptLock();lock.waitLock(10000);try{const now=new Date();reconcileAttendance_(u.employeeId,now);const att=rows_('attendance').filter(x=>String(x.employeeId)===String(u.employeeId)&&!x.checkOut).sort((a,b)=>String(b.checkIn).localeCompare(String(a.checkIn)))[0];if(!att)throw Error('No open clock-in record.');closeAttendance_(att,now,false);activity_(u,'CLOCK_OUT','attendance',att.id,att.checkOut);return att;}finally{lock.releaseLock();}}
@@ -1615,6 +1621,29 @@ function authorizeGstVerifyExternalRequests(){
 }
 
 /** Store each signed-in user's dashboard configuration in the central KMMC database. */
+function employeePreferenceSheet_(){
+  const ss=db_(),name='DB_EMPLOYEE_PREFERENCES',headers=['employeeId','userId','autoClockIn','updatedAt'];
+  let sh=ss.getSheetByName(name);
+  if(!sh){sh=ss.insertSheet(name);sh.appendRow(headers);sh.setFrozenRows(1);}
+  else ensureHeaders_(sh,headers);
+  return sh;
+}
+function getMyEmployeePreferences_(u){
+  if(u.role!=='EMPLOYEE'||!u.employeeId)throw Error('Employee access required.');
+  const rows=employeePreferenceSheet_().getDataRange().getDisplayValues();
+  const row=rows.slice(1).find(r=>String(r[0])===String(u.employeeId));
+  return {autoClockIn:!!row&&String(row[2]).toUpperCase()==='TRUE'};
+}
+function saveMyEmployeePreferences_(u,q){
+  if(u.role!=='EMPLOYEE'||!u.employeeId)throw Error('Employee access required.');
+  const enabled=q.autoClockIn===true||String(q.autoClockIn).toUpperCase()==='TRUE';
+  const sh=employeePreferenceSheet_(),rows=sh.getDataRange().getDisplayValues();
+  const index=rows.findIndex((r,i)=>i>0&&String(r[0])===String(u.employeeId));
+  const values=[String(u.employeeId),String(u.id),enabled?'TRUE':'FALSE',iso_()];
+  if(index>0)sh.getRange(index+1,1,1,4).setValues([values]);else sh.appendRow(values);
+  activity_(u,'SAVE_EMPLOYEE_PREFERENCES','settings',String(u.employeeId),'Auto Clock-in '+(enabled?'enabled':'disabled'));
+  return {saved:true,autoClockIn:enabled};
+}
 function dashboardPreferenceSheet_(){
   const ss=db_(),name='DB_DASHBOARD_PREFERENCES',headers=['userId','preferences','updatedAt'];
   let sh=ss.getSheetByName(name);
