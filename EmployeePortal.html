@@ -2,7 +2,29 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f4f5f4">
-<title>KMMC Employee Portal</title><link rel="icon" type="image/png" href="assets/images/CA%20Logo.png">
+<title>KMMC Employee Portal</title>
+<script id="kmmc-employee-login-guard">
+(function () {
+  var token = localStorage.getItem('kmmc_session_token') || sessionStorage.getItem('kmmc_session_token');
+  var rawUser = localStorage.getItem('kmmc_user') || sessionStorage.getItem('kmmc_user');
+  var expiresAt = localStorage.getItem('kmmc_session_expires_at') || sessionStorage.getItem('kmmc_session_expires_at');
+  var user = null;
+
+  try { user = rawUser ? JSON.parse(rawUser) : null; } catch (e) {}
+
+  var invalidSession = !token || !user || String(user.role || '').toUpperCase() !== 'EMPLOYEE';
+  if (expiresAt && Date.parse(expiresAt) < Date.now()) invalidSession = true;
+
+  if (invalidSession) {
+    ['kmmc_session_token', 'kmmc_session_expires_at', 'kmmc_user'].forEach(function (key) {
+      localStorage.removeItem(key);
+      sessionStorage.removeItem(key);
+    });
+    document.documentElement.style.display = 'none';
+    window.location.replace('login.html');
+  }
+})();
+</script><link rel="icon" type="image/png" href="assets/images/CA%20Logo.png">
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
